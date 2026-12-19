@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.7.7](https://github.com/yteraoka/test-http-server/compare/v0.7.6...v0.7.7) - 2026-12-19
+
+- ci: pin GitHub Actions with workflow lockfile by @yteraoka in https://github.com/yteraoka/test-http-server/pull/242
+- chore(deps): update dependency helm to v4.3.3 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/244
+- chore(deps): update dependency go to v1.27.5 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/245
+- chore(deps): update golang docker tag to v1.27.5 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/248
+- chore(deps): update dependency goreleaser to v2.20.6 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/247
+- chore(deps): update dependency golangci-lint to v2.16.0 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/246
+
 ## [v0.7.6](https://github.com/yteraoka/test-http-server/compare/v0.7.5...v0.7.6) - 2026-12-13
 
 - chore(deps): update dependency helm to v4.3.0 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/198
