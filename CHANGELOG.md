@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.8](https://github.com/yteraoka/test-http-server/compare/v0.7.7...v0.7.8) - 2026-12-26
+
+- chore(deps): update dependency sigstore/cosign to v3.1.7 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/249
+- chore(deps): update songmu/tagpr action to v1.22.1 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/251
+- chore(deps): update actions/create-github-app-token action to v3.5.0 by @renovate[bot] in https://github.com/yteraoka/test-http-server/pull/252
+
 ## [v0.7.7](https://github.com/yteraoka/test-http-server/compare/v0.7.6...v0.7.7) - 2026-12-19
 
 - ci: pin GitHub Actions with workflow lockfile by @yteraoka in https://github.com/yteraoka/test-http-server/pull/242
