@@ -27,6 +27,6 @@ jobs:
 
       - name: tagpr
         # https://github.com/Songmu/tagpr
-        uses: Songmu/tagpr@v1.22.0
+        uses: Songmu/tagpr@v1.22.1
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
