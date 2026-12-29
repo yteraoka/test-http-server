@@ -445,6 +445,37 @@ func TestHandlerStream(t *testing.T) {
 	}
 }
 
+// --- timeout ---
+
+func TestTimeoutHandler(t *testing.T) {
+	h := timeoutHandler(http.HandlerFunc(handler), 100*time.Millisecond)
+
+	tests := []struct {
+		name     string
+		path     string
+		wantCode int
+		wantBody string
+	}{
+		{"within timeout", "/?sleep=1ms", http.StatusOK, "[Server Generated]"},
+		{"sleep exceeds timeout", "/?sleep=300ms", http.StatusServiceUnavailable, "Request timed out"},
+		{"stress exceeds timeout", "/a.json?stress=300ms&cores=1", http.StatusServiceUnavailable, "Request timed out"},
+		{"stream is not limited", "/stream?count=1&interval=1", http.StatusOK, "chunk #0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, newRequest(http.MethodGet, tt.path, ""))
+
+			if w.Code != tt.wantCode {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantCode)
+			}
+			if !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body does not contain %q: %s", tt.wantBody, w.Body.String())
+			}
+		})
+	}
+}
+
 // --- HTTP_STATUS_CODE 環境変数 ---
 
 func TestHandlerEnvStatusCode(t *testing.T) {

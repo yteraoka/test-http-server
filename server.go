@@ -24,6 +24,12 @@ import (
 
 const defaultMaxBodySize = 20 * 1024 * 1024 // 20MB
 
+const (
+	writeTimeout = 60 * time.Second
+	// Slightly shorter than writeTimeout, so that the timeout response can still be written.
+	handlerTimeout = writeTimeout - time.Second
+)
+
 var (
 	version           = "unknown"
 	commit            = "unknown"
@@ -154,6 +160,10 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	}
 	preProcessLog(r, requestId.String())
 	status := innerHandler(w, r, requestId.String())
+	if errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+		// timeoutHandler has already responded.
+		status = http.StatusServiceUnavailable
+	}
 	postProcessLog(r, requestId.String(), status, time.Since(start))
 }
 
@@ -390,6 +400,20 @@ func innerHandler(w http.ResponseWriter, r *http.Request, requestId string) int 
 	return statusCode
 }
 
+// timeoutHandler responds with 503 when h takes longer than d.
+// /stream is not covered: it sends its status code right away, and
+// http.TimeoutHandler doesn't support flushing.
+func timeoutHandler(h http.Handler, d time.Duration) http.Handler {
+	th := http.TimeoutHandler(h, d, "Request timed out\n")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.RequestURI, "/stream") {
+			h.ServeHTTP(w, r)
+			return
+		}
+		th.ServeHTTP(w, r)
+	})
+}
+
 func debugEnv() bool {
 	return os.Getenv("DEBUG") != ""
 }
@@ -429,11 +453,11 @@ func main() {
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf("%s:%s", listenAddr, listenPort),
-		Handler:           http.HandlerFunc(handler),
+		Handler:           timeoutHandler(http.HandlerFunc(handler), handlerTimeout),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       3660 * time.Second,
 		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      writeTimeout,
 		MaxHeaderBytes:    1 << 20,
 	}
 
