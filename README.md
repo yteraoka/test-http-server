@@ -13,6 +13,8 @@
   - sleep させた場合、sleep 後の時刻
 - `/stream` で sleep しながら chunked response を返す
 - 環境変数 `HTTP_STATUS_CODE` に数値が設定されていると常にそれを返す
+- ハンドラーの処理が 55 秒を超えた場合は `503 Service Unavailable` を返す
+  - レスポンスの送信が始まっている場合は従来どおり `WriteTimeout` で接続を閉じる
 
 ## container image
 

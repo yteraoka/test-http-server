@@ -24,6 +24,16 @@ import (
 
 const defaultMaxBodySize = 20 * 1024 * 1024 // 20MB
 
+const (
+	readTimeout  = 60 * time.Second
+	writeTimeout = 60 * time.Second
+
+	// handlerTimeout is shorter than writeTimeout so that a handler which
+	// takes too long can still be answered with a 503 before the server
+	// closes the connection.
+	handlerTimeout = writeTimeout - 5*time.Second
+)
+
 var (
 	version           = "unknown"
 	commit            = "unknown"
@@ -429,11 +439,12 @@ func main() {
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf("%s:%s", listenAddr, listenPort),
-		Handler:           http.HandlerFunc(handler),
+		// A handler which exceeds handlerTimeout is answered with a 503
+		Handler:           newTimeoutHandler(http.HandlerFunc(handler), handlerTimeout),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       3660 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
 		MaxHeaderBytes:    1 << 20,
 	}
 
