@@ -506,6 +506,75 @@ func TestWriteHeaders(t *testing.T) {
 	}
 }
 
+// --- timeoutHandler ---
+
+func TestTimeoutHandlerSends503WhenHandlerIsTooSlow(t *testing.T) {
+	slow := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("too late"))
+	})
+	h := timeoutHandler(slow, 10*time.Millisecond)
+
+	req := newRequest(http.MethodGet, "/", "")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusServiceUnavailable)
+	}
+
+	time.Sleep(200 * time.Millisecond)
+	if strings.Contains(w.Body.String(), "too late") {
+		t.Errorf("body %q contains what the handler wrote after the timeout", w.Body.String())
+	}
+}
+
+func TestTimeoutHandlerPassesThroughAResponseInTime(t *testing.T) {
+	h := timeoutHandler(http.HandlerFunc(handler), time.Second)
+
+	req := newRequest(http.MethodGet, "/?sleep=10ms", "")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+	if !strings.Contains(w.Body.String(), "[Server Generated]") {
+		t.Errorf("body does not contain '[Server Generated]': %s", w.Body.String())
+	}
+}
+
+func TestTimeoutHandlerKeepsFlushing(t *testing.T) {
+	h := timeoutHandler(http.HandlerFunc(handler), time.Second)
+
+	req := newRequest(http.MethodGet, "/stream?count=0", "")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+	if !w.Flushed {
+		t.Error("the response was not flushed; http.Flusher is not passed through")
+	}
+}
+
+func TestTimeoutHandlerSends503OverTheWire(t *testing.T) {
+	ts := httptest.NewServer(timeoutHandler(http.HandlerFunc(handler), 50*time.Millisecond))
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/?sleep=1s")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusServiceUnavailable)
+	}
+}
+
 // --- writeRequestInfo ---
 
 func TestWriteRequestInfo(t *testing.T) {

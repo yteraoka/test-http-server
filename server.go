@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -22,7 +23,16 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-const defaultMaxBodySize = 20 * 1024 * 1024 // 20MB
+const (
+	defaultMaxBodySize = 20 * 1024 * 1024 // 20MB
+
+	// handlerTimeout is how long a handler may take. When it is up the client
+	// gets 503 instead of the closed connection that WriteTimeout alone leaves.
+	handlerTimeout = 60 * time.Second
+	// writeTimeout is longer than handlerTimeout so the 503 can still be
+	// written before the write deadline of the connection.
+	writeTimeout = handlerTimeout + 5*time.Second
+)
 
 var (
 	version           = "unknown"
@@ -155,6 +165,101 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	preProcessLog(r, requestId.String())
 	status := innerHandler(w, r, requestId.String())
 	postProcessLog(r, requestId.String(), status, time.Since(start))
+}
+
+// timeoutHandler runs h and answers 503 when h is still working after d.
+//
+// WriteTimeout on the http.Server only closes the connection, so the client
+// gets nothing at all. http.TimeoutHandler sends the 503, but it buffers the
+// response and does not implement http.Flusher, which would stop /stream
+// from streaming. This passes writes straight through and supports flushing,
+// and only replaces the response while nothing has been written yet.
+func timeoutHandler(h http.Handler, d time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), d)
+		defer cancel()
+
+		tw := &timeoutWriter{ResponseWriter: w}
+		done := make(chan struct{})
+		panicCh := make(chan any, 1)
+
+		go func() {
+			defer func() {
+				if p := recover(); p != nil {
+					panicCh <- p
+				}
+			}()
+			h.ServeHTTP(tw, r.WithContext(ctx))
+			close(done)
+		}()
+
+		select {
+		case p := <-panicCh:
+			panic(p)
+		case <-done:
+		case <-ctx.Done():
+			tw.timeout()
+		}
+	})
+}
+
+// timeoutWriter passes the response through to the client, but after a
+// timeout it turns away whatever the handler still writes.
+type timeoutWriter struct {
+	http.ResponseWriter
+
+	mu       sync.Mutex
+	timedOut bool
+	started  bool // the response has begun and can no longer be replaced
+}
+
+func (tw *timeoutWriter) WriteHeader(code int) {
+	tw.mu.Lock()
+	defer tw.mu.Unlock()
+	if tw.timedOut {
+		return
+	}
+	tw.started = true
+	tw.ResponseWriter.WriteHeader(code)
+}
+
+func (tw *timeoutWriter) Write(p []byte) (int, error) {
+	tw.mu.Lock()
+	defer tw.mu.Unlock()
+	if tw.timedOut {
+		return 0, http.ErrHandlerTimeout
+	}
+	tw.started = true
+	return tw.ResponseWriter.Write(p)
+}
+
+// Flush keeps chunked responses such as /stream working: the writes are not
+// buffered, so this is the client's own Flush.
+func (tw *timeoutWriter) Flush() {
+	tw.mu.Lock()
+	defer tw.mu.Unlock()
+	if tw.timedOut {
+		return
+	}
+	if f, ok := tw.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// timeout answers 503 while the handler has not written anything yet.
+func (tw *timeoutWriter) timeout() {
+	tw.mu.Lock()
+	defer tw.mu.Unlock()
+	tw.timedOut = true
+	if tw.started {
+		return
+	}
+	tw.started = true
+	header := tw.ResponseWriter.Header()
+	header.Set("Content-Type", "text/plain; charset=utf-8")
+	header.Set("Connection", "close")
+	tw.ResponseWriter.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = io.WriteString(tw.ResponseWriter, "timeout\n")
 }
 
 type jsonRequest struct {
@@ -429,11 +534,11 @@ func main() {
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf("%s:%s", listenAddr, listenPort),
-		Handler:           http.HandlerFunc(handler),
+		Handler:           timeoutHandler(http.HandlerFunc(handler), handlerTimeout),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       3660 * time.Second,
 		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      writeTimeout,
 		MaxHeaderBytes:    1 << 20,
 	}
 

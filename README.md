@@ -13,6 +13,7 @@
   - sleep させた場合、sleep 後の時刻
 - `/stream` で sleep しながら chunked response を返す
 - 環境変数 `HTTP_STATUS_CODE` に数値が設定されていると常にそれを返す
+- ハンドラーの処理が 60 秒を超えた場合は 503 を返す
 
 ## container image
 
